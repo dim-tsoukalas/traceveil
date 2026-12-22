@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';">
+  <title>TraceVeil — Local HAR Waterfall Inspector &amp; Privacy Sanitizer</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="file-protocol-warning" class="protocol-banner hidden" role="alert">
+    <strong>Local file:// protocol detected:</strong> Modern browsers restrict ES modules over <code>file://</code>.
+    Start a local static server in this directory with <code>python3 -m http.server 8080</code> and open
+    <code>http://localhost:8080</code>.
+  </div>
+
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="brand-home-btn" class="brand" type="button" title="TraceVeil Home">
+          <svg class="brand-icon" viewBox="0 0 28 28" width="24" height="24" aria-hidden="true">
+            <path d="M14 2L4 6.5v6.8c0 6.2 4.3 11.7 10 13.2 5.7-1.5 10-7 10-13.2V6.5L14 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M8.5 14h2.5l1.6-3.4 2.6 6.8 1.8-3.4h2.5" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span class="brand-name">TraceVeil</span>
+        </button>
+        <span class="privacy-badge" title="Enforced by Content-Security-Policy connect-src 'none'">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          100% Local · Zero Network
+        </span>
+        <div id="active-file-pill" class="file-pill hidden">
+          <span id="active-file-name" class="file-pill-name"></span>
+          <button id="load-new-btn" class="btn-ghost-xs" type="button">Change</button>
+        </div>
+      </div>
+
+      <nav id="main-nav" class="main-nav hidden" aria-label="Workspace views">
+        <button class="nav-tab active" data-view="waterfall" type="button">
+          Waterfall
+          <span id="nav-count-waterfall" class="nav-badge">0</span>
+        </button>
+        <button class="nav-tab" data-view="privacy" type="button">
+          Privacy &amp; Sanitizer
+          <span id="nav-count-privacy" class="nav-badge warn">0</span>
+        </button>
+        <button class="nav-tab" data-view="diagnostics" type="button">
+          Diagnostics
+          <span id="nav-count-diag" class="nav-badge">0</span>
+        </button>
+      </nav>
+
+      <div class="topbar-right">
+        <button id="header-export-har-btn" class="btn btn-primary btn-sm hidden" type="button">
+          Export Sanitized HAR
+        </button>
+        <button id="theme-toggle-btn" class="btn btn-ghost btn-sm" type="button" aria-label="Toggle color theme" title="Toggle Light/Dark theme">
+          Light
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="main-area">
+      <!-- Landing / Dropzone View -->
+      <section id="view-landing" class="landing-view">
+        <div class="landing-hero">
+          <div class="hero-kicker">HAR 1.2 Inspector &amp; Secret Redaction Studio</div>
+          <h1>Inspect network traces.<br>Strip secrets before you share.</h1>
+          <p class="hero-subtitle">
+            Analyze Chrome, Firefox, and Safari <code>.har</code> files with an interactive waterfall timeline,
+            automatically detect leaked cookies, JWTs, API keys, and PII, and export a sanitized trace — entirely inside your browser.
+          </p>
+        </div>
+
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Drop a HAR file here or click to browse">
+          <input id="file-input" type="file" accept=".har,.json,application/json" hidden>
+          <div class="dropzone-icon" aria-hidden="true">
+            <svg viewBox="0 0 40 40" width="40" height="40">
+              <rect x="6" y="8" width="28" height="24" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M20 25V14m0 0l-4.5 4.5M20 14l4.5 4.5" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div class="dropzone-title">Drop a <code>.har</code> file here or click to select</div>
+          <div class="dropzone-hint">Files are parsed strictly in-memory. CSP <code>connect-src 'none'</code> blocks all outbound requests.</div>
+          <div class="dropzone-actions">
+            <button id="browse-file-btn" class="btn btn-primary" type="button">Choose .har File</button>
+            <button id="toggle-paste-btn" class="btn btn-secondary" type="button">Paste HAR JSON</button>
+          </div>
+        </div>
+
+        <div id="paste-panel" class="paste-panel hidden">
+          <label for="paste-textarea" class="field-label">Paste raw HAR 1.2 JSON</label>
+          <textarea id="paste-textarea" class="code-textarea" rows="7" placeholder='{"log": {"version": "1.2", "entries": [...]}}'></textarea>
+          <div class="paste-actions">
+            <button id="parse-paste-btn" class="btn btn-primary" type="button">Load Pasted HAR</button>
+            <button id="cancel-paste-btn" class="btn btn-ghost" type="button">Cancel</button>
+          </div>
+        </div>
+
+        <div id="landing-error" class="alert-error hidden" role="alert"></div>
+
+        <div class="samples-section">
+          <div class="section-label">Or explore instantly with synthetic sample traces</div>
+          <div id="sample-cards" class="sample-grid"></div>
+        </div>
+
+        <div class="trust-grid">
+          <div class="trust-card">
+            <h3>Deterministic Pseudonymization</h3>
+            <p>Replace tokens with salted SHA-256 tags like <code>[JWT:a3f8c219]</code> so you can still correlate sessions across requests without exposing real secrets.</p>
+          </div>
+          <div class="trust-card">
+            <h3>Deep HAR 1.2 Redaction</h3>
+            <p>Scrubs <code>Cookie</code>/<code>Set-Cookie</code> headers, cookie arrays, URL query strings, JSON &amp; form POST payloads, redirect URLs, and server IPs consistently.</p>
+          </div>
+          <div class="trust-card">
+            <h3>Diagnostics &amp; Bug Reports</h3>
+            <p>Auto-detects 4xx/5xx failures, slow TTFB bottlenecks, uncompressed payloads, and exports clean Markdown incident summaries &amp; safe cURL commands.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Workspace View (Waterfall / Privacy / Diagnostics) -->
+      <section id="view-workspace" class="workspace-view hidden">
+        <!-- KPI Summary Strip -->
+        <div class="kpi-strip">
+          <div class="kpi-card">
+            <div class="kpi-label">Requests</div>
+            <div id="kpi-requests" class="kpi-value">0</div>
+            <div id="kpi-domains" class="kpi-sub">0 domains</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Errors</div>
+            <div id="kpi-errors" class="kpi-value">0</div>
+            <div id="kpi-error-sub" class="kpi-sub">4xx / 5xx / failed</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Timeline</div>
+            <div id="kpi-duration" class="kpi-value">0 ms</div>
+            <div id="kpi-creator" class="kpi-sub">HAR 1.2</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Transferred</div>
+            <div id="kpi-transfer" class="kpi-value">0 B</div>
+            <div id="kpi-decoded" class="kpi-sub">0 B decoded</div>
+          </div>
+          <button id="kpi-privacy-card" class="kpi-card kpi-interactive" type="button">
+            <div class="kpi-label">Secrets Detected</div>
+            <div id="kpi-secrets" class="kpi-value">0</div>
+            <div id="kpi-secrets-sub" class="kpi-sub">Click to review &amp; redact</div>
+          </button>
+          <button id="kpi-health-card" class="kpi-card kpi-interactive" type="button">
+            <div class="kpi-label">Health Score</div>
+            <div id="kpi-health" class="kpi-value">100</div>
+            <div id="kpi-health-sub" class="kpi-sub">Click for diagnostics</div>
+          </button>
+        </div>
+
+        <!-- TAB 1: WATERFALL & INSPECTOR -->
+        <div id="panel-waterfall" class="tab-panel">
+          <div class="toolbar">
+            <div class="toolbar-group search-group">
+              <input id="search-input" class="search-input" type="search" placeholder="Filter URL, header, body... (press /)" aria-label="Search requests">
+              <select id="type-filter" class="select-input" aria-label="Filter by resource type">
+                <option value="all">All Types</option>
+                <option value="xhr">XHR / API</option>
+                <option value="doc">Document</option>
+                <option value="script">Script</option>
+                <option value="style">Stylesheet</option>
+                <option value="image">Image</option>
+                <option value="font">Font</option>
+                <option value="other">Other</option>
+              </select>
+              <select id="sort-select" class="select-input" aria-label="Sort requests">
+                <option value="timeline">Sort: Timeline</option>
+                <option value="slowest">Sort: Slowest</option>
+                <option value="largest">Sort: Largest</option>
+                <option value="status">Sort: Status</option>
+              </select>
+            </div>
+
+            <div class="toolbar-group status-pills" role="group" aria-label="Filter by status">
+              <button class="pill active" data-status="all" type="button">All</button>
+              <button class="pill" data-status="2xx" type="button">2xx</button>
+              <button class="pill" data-status="3xx" type="button">3xx</button>
+              <button class="pill" data-status="4xx" type="button">4xx</button>
+              <button class="pill" data-status="5xx" type="button">5xx</button>
+              <button class="pill" data-status="errors" type="button">Errors</button>
+              <button class="pill" data-status="secrets" type="button">Has Secrets</button>
+            </div>
+
+            <div class="toolbar-group">
+              <div class="segmented" role="group" aria-label="Data view mode">
+                <button id="mode-original-btn" class="seg-btn active" type="button">Original</button>
+                <button id="mode-sanitized-btn" class="seg-btn" type="button">Sanitized Preview</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="waterfall-legend">
+            <span class="legend-item"><i class="swatch sw-blocked"></i>Blocked</span>
+            <span class="legend-item"><i class="swatch sw-dns"></i>DNS</span>
+            <span class="legend-item"><i class="swatch sw-connect"></i>Connect</span>
+            <span class="legend-item"><i class="swatch sw-ssl"></i>TLS</span>
+            <span class="legend-item"><i class="swatch sw-send"></i>Send</span>
+            <span class="legend-item"><i class="swatch sw-wait"></i>Wait (TTFB)</span>
+            <span class="legend-item"><i class="swatch sw-receive"></i>Receive</span>
+            <span id="visible-count-label" class="legend-count"></span>
+          </div>
+
+          <div class="split-workspace">
+            <div class="waterfall-pane">
+              <div class="table-scroll">
+                <table class="waterfall-table">
+                  <thead>
+                    <tr>
+                      <th class="col-idx">#</th>
+                      <th class="col-status">Status</th>
+                      <th class="col-method">Method</th>
+                      <th class="col-url">Endpoint</th>
+                      <th class="col-type">Type</th>
+                      <th class="col-size">Size</th>
+                      <th class="col-time">Time</th>
+                      <th class="col-bar">Waterfall</th>
+                    </tr>
+                  </thead>
+                  <tbody id="waterfall-tbody"></tbody>
+                </table>
+              </div>
+              <div id="waterfall-empty" class="empty-state hidden">
+                No requests match the active filters.
+                <button id="reset-filters-btn" class="btn btn-secondary btn-sm" type="button">Reset Filters</button>
+              </div>
+            </div>
+
+            <!-- Request Inspector Drawer -->
+            <aside id="inspector-pane" class="inspector-pane hidden" aria-label="Request details">
+              <div class="inspector-header">
+                <div class="inspector-title-row">
+                  <span id="insp-method" class="method-badge">GET</span>
+                  <span id="insp-status" class="status-badge">200</span>
+                  <span id="insp-mode-pill" class="mode-pill">Original</span>
+                  <button id="close-inspector-btn" class="btn-icon" type="button" aria-label="Close inspector" title="Close (Esc)">&times;</button>
+                </div>
+                <div id="insp-url" class="inspector-url"></div>
+                <div class="inspector-actions">
+                  <button id="copy-safe-curl-btn" class="btn btn-primary btn-xs" type="button">Copy Sanitized cURL</button>
+                  <button id="copy-raw-curl-btn" class="btn btn-ghost btn-xs" type="button">Copy Raw cURL</button>
+                </div>
+              </div>
+
+              <div class="subtabs" role="tablist">
+                <button class="subtab active" data-insptab="headers" type="button">Headers</button>
+                <button class="subtab" data-insptab="payload" type="button">Payload</button>
+                <button class="subtab" data-insptab="cookies" type="button">Cookies</button>
+                <button class="subtab" data-insptab="timings" type="button">Timings</button>
+                <button class="subtab" data-insptab="privacy" type="button">
+                  Privacy <span id="insp-privacy-count" class="mini-badge">0</span>
+                </button>
+              </div>
+
+              <div id="inspector-body" class="inspector-body"></div>
+            </aside>
+          </div>
+        </div>
+
+        <!-- TAB 2: PRIVACY & SANITIZER -->
+        <div id="panel-privacy" class="tab-panel hidden">
+          <div class="privacy-layout">
+            <!-- Config Sidebar -->
+            <div class="privacy-config card">
+              <div class="card-header">
+                <h2>Sanitization Rules</h2>
+                <span id="sanitize-summary-badge" class="badge-accent">0 changes</span>
+              </div>
+
+              <div class="config-block">
+                <div class="field-label">Redaction Mode</div>
+                <div class="radio-stack">
+                  <label class="radio-card">
+                    <input type="radio" name="redact-mode" value="pseudonymize" checked>
+                    <div>
+                      <strong>Pseudonymize</strong>
+                      <small>Salted SHA-256 tokens (<code>[JWT:a3f8c219]</code>) preserve session correlation.</small>
+                    </div>
+                  </label>
+                  <label class="radio-card">
+                    <input type="radio" name="redact-mode" value="mask">
+                    <div>
+                      <strong>Mask Placeholders</strong>
+                      <small>Readable fixed tags like <code>[REDACTED:COOKIE]</code>.</small>
+                    </div>
+                  </label>
+                  <label class="radio-card">
+                    <input type="radio" name="redact-mode" value="strip">
+                    <div>
+                      <strong>Strip Headers &amp; Mask Bodies</strong>
+                      <small>Removes auth &amp; cookie headers completely; masks inline secrets.</small>
+                    </div>
+                  </label>
+                </div>
+              </div>
+
+              <div id="salt-config-block" class="config-block">
+                <label for="salt-input" class="field-label">Session Pseudonymization Salt</label>
+                <div class="inline-control">
+                  <input id="salt-input" class="text-input mono" type="text" aria-label="Pseudonymization salt">
+                  <button id="regen-salt-btn" class="btn btn-secondary btn-sm" type="button">Regenerate</button>
+                </div>
+                <div class="field-help">Identical secrets map to the same hash within this salt; change salt to unlink exports.</div>
+              </div>
+
+              <div class="config-block">
+                <div class="field-label">Detection Categories</div>
+                <div id="category-toggles" class="checkbox-list"></div>
+              </div>
+
+              <div class="config-block">
+                <div class="field-label">Payload Stripping</div>
+                <label class="checkbox-row">
+                  <input id="opt-strip-binary" type="checkbox">
+                  <span>Strip base64 / binary response bodies</span>
+                </label>
+                <label class="checkbox-row">
+                  <input id="opt-strip-all-bodies" type="checkbox">
+                  <span>Strip all response bodies (metadata + headers only)</span>
+                </label>
+              </div>
+
+              <div class="config-block">
+                <label for="custom-headers-input" class="field-label">Custom Sensitive Header Names</label>
+                <input id="custom-headers-input" class="text-input mono" type="text" placeholder="e.g. X-Tenant-Secret, X-Internal-Auth">
+              </div>
+
+              <div class="config-block">
+                <label for="custom-patterns-input" class="field-label">Custom Regex Patterns (one per line)</label>
+                <textarea id="custom-patterns-input" class="code-textarea" rows="3" placeholder="e.g. ACME-[0-9]{6}"></textarea>
+                <div id="custom-pattern-errors" class="field-error hidden"></div>
+              </div>
+
+              <div class="config-actions">
+                <button id="privacy-download-har-btn" class="btn btn-primary btn-full" type="button">
+                  Download Sanitized .har
+                </button>
+                <button id="privacy-copy-json-btn" class="btn btn-secondary btn-full" type="button">
+                  Copy Sanitized HAR JSON
+                </button>
+              </div>
+            </div>
+
+            <!-- Findings & Diff Pane -->
+            <div class="privacy-results card">
+              <div class="card-header">
+                <div class="subtabs compact" role="tablist">
+                  <button class="subtab active" data-privtab="diff" type="button">
+                    Before / After Diff <span id="priv-diff-count" class="mini-badge">0</span>
+                  </button>
+                  <button class="subtab" data-privtab="findings" type="button">
+                    Detected Findings <span id="priv-findings-count" class="mini-badge">0</span>
+                  </button>
+                </div>
+                <button id="preview-sanitized-waterfall-btn" class="btn btn-ghost btn-xs" type="button">
+                  View in Waterfall &rarr;
+                </button>
+              </div>
+
+              <div id="privacy-severity-bar" class="severity-bar"></div>
+              <div id="privacy-results-body" class="privacy-results-body"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: DIAGNOSTICS -->
+        <div id="panel-diagnostics" class="tab-panel hidden">
+          <div class="diag-grid">
+            <div class="card diag-issues-card">
+              <div class="card-header">
+                <h2>Performance &amp; Reliability Audit</h2>
+                <div id="diag-badges" class="diag-badges"></div>
+              </div>
+              <div id="diag-issues-list" class="diag-issues-list"></div>
+            </div>
+
+            <div class="diag-side">
+              <div class="card">
+                <div class="card-header">
+                  <h2>Domain Breakdown</h2>
+                </div>
+                <div class="table-scroll">
+                  <table class="mini-table">
+                    <thead>
+                      <tr>
+                        <th>Host</th>
+                        <th class="num">Reqs</th>
+                        <th class="num">Errs</th>
+                        <th class="num">Transfer</th>
+                        <th class="num">Max</th>
+                      </tr>
+                    </thead>
+                    <tbody id="diag-domains-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <h2>Shareable Markdown Report</h2>
+                  <div class="inline-actions">
+                    <button id="copy-md-btn" class="btn btn-secondary btn-xs" type="button">Copy</button>
+                    <button id="download-md-btn" class="btn btn-primary btn-xs" type="button">Download .md</button>
+                  </div>
+                </div>
+                <p class="muted-note">Uses sanitized URLs so bug reports never leak query tokens or credentials.</p>
+                <pre id="diag-markdown-preview" class="code-preview"></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script>
+    if (window.location.protocol === 'file:') {
+      document.getElementById('file-protocol-warning').classList.remove('hidden');
+    }
+  </script>
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
